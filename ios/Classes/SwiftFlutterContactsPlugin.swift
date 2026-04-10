@@ -420,8 +420,28 @@ public enum FlutterContacts {
 
 @available(iOS 9.0, *)
 public class SwiftFlutterContactsPlugin: NSObject, FlutterPlugin, FlutterStreamHandler, CNContactViewControllerDelegate, CNContactPickerDelegate {
-    private let rootViewController: UIViewController
     private var externalResult: FlutterResult?
+
+    // Resolved lazily so we don't crash at plugin-registration time under the
+    // scene-based lifecycle, where UIApplication.shared.delegate.window is nil.
+    private var rootViewController: UIViewController! {
+        if let rvc = UIApplication.shared.delegate?.window??.rootViewController {
+            return rvc
+        }
+        if #available(iOS 13.0, *) {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                if let keyWindow = windowScene.windows.first(where: { $0.isKeyWindow }),
+                   let rvc = keyWindow.rootViewController {
+                    return rvc
+                }
+                if let rvc = windowScene.windows.first?.rootViewController {
+                    return rvc
+                }
+            }
+        }
+        return nil
+    }
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(
@@ -432,14 +452,13 @@ public class SwiftFlutterContactsPlugin: NSObject, FlutterPlugin, FlutterStreamH
             name: "github.com/QuisApp/flutter_contacts/events",
             binaryMessenger: registrar.messenger()
         )
-        let rootViewController = UIApplication.shared.delegate!.window!!.rootViewController!
-        let instance = SwiftFlutterContactsPlugin(rootViewController)
+        let instance = SwiftFlutterContactsPlugin()
         registrar.addMethodCallDelegate(instance, channel: channel)
         eventChannel.setStreamHandler(instance)
     }
 
-    init(_ rootViewController: UIViewController) {
-        self.rootViewController = rootViewController
+    override init() {
+        super.init()
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
